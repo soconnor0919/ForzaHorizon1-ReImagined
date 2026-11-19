@@ -9,6 +9,7 @@
 // xrAcquireSwapchainImage, xrReleaseSwapchainImage) and around its own submissions.
 
 #include "xr.h"
+#include "../debug/m4_swap_trace.h"
 
 #include "driving_gate.h"
 #include "guest_memory.h"
@@ -2253,6 +2254,30 @@ bool RenderViewHead(vr::HeadTransform& head) {
 }
 
 void TagSwap(uint8_t* base, uint32_t packet) {
+  if (fh1_swap_trace::Enabled()) {
+    auto* call = fh1_swap_trace::Current();
+    if (call && call->receipt.id) {
+      bool extended = false;
+      if (!call->invalid && call->authored && call->packet == packet && !g.started && !g.device) {
+        uint8_t* p = forza::GuestPtr(base, packet);
+        uint32_t words[14]{};
+        for (size_t i : {7u, 8u, 12u, 13u}) {
+          const uint8_t* q = p + 4 * i;
+          words[i] = uint32_t(q[0]) << 24 | uint32_t(q[1]) << 16 | uint32_t(q[2]) << 8 | q[3];
+        }
+        if (words[7] == fh1_swap_trace::kStock && fh1_swap_trace::Extend(words, call->receipt.id)) {
+          for (size_t i : {12u, 13u, 7u}) {
+            uint8_t* q = p + 4 * i;
+            q[0] = uint8_t(words[i] >> 24); q[1] = uint8_t(words[i] >> 16);
+            q[2] = uint8_t(words[i] >> 8); q[3] = uint8_t(words[i]);
+          }
+          extended = true;
+        }
+      }
+      fh1_swap_trace::HostEvent(fh1_swap_trace::kHostTag,
+                                extended ? fh1_swap_trace::kOk : fh1_swap_trace::kLayout);
+    }
+  }
   if (!g.started || !g.device) return;
   uint32_t views = 0, tag;
   {

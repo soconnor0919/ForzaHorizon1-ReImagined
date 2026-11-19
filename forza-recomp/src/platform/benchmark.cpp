@@ -1,5 +1,7 @@
 // TU4 AI benchmark. Normal launches never enter this path.
 #include "benchmark.h"
+#include "m7_benchmark_window.h"
+#include "../debug/m4_swap_trace.h"
 #include "benchmark_stats.h"
 #include "guest_memory.h"
 #include <atomic>
@@ -14,6 +16,12 @@
 #include <rex/ppc/context.h>
 #include <rex/ppc/func.h>
 #include <vector>
+
+extern "C" uint32_t ForzaM7BenchmarkWindowV1(uint32_t version, uint32_t bytes,
+                                           fh1_m7_window::Snapshot* output) noexcept {
+  if (!fh1_m7_window::Enabled()) return 0;
+  return fh1_m7_window::Get().Read(version, bytes, output) ? 1 : 0;
+}
 
 namespace {
 using Clock = std::chrono::steady_clock;
@@ -55,8 +63,11 @@ uint32_t race_vehicle = 0;
 Position origin{}, last_moved{};
 Clock::time_point armed_at, phase_at, moved_at;
 
-void Finish(bool valid, const char *reason) {
+void Finish(bool valid, const char *reason, Clock::time_point boundary = {}) {
   recording.store(false);
+  if (fh1_m7_window::Enabled())
+    fh1_m7_window::Get().End(valid && !std::strcmp(reason, "completed"),
+        uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(boundary.time_since_epoch()).count()));
   phase = Phase::finished;
   const char *path = std::getenv("FORZA_BENCHMARK_OUTPUT");
   if (!path || !*path)
@@ -118,7 +129,7 @@ void Observe(uint8_t *base, uint32_t vehicle) {
   Position pos{Float(base, physics - 0xA20), Float(base, physics - 0xA1C),
                Float(base, physics - 0xA18)};
   if (!std::isfinite(pos.x) || !std::isfinite(pos.y) || !std::isfinite(pos.z)) {
-    Finish(false, "invalid_position");
+    Finish(false, "invalid_position", now);
     return;
   }
   if (!race_vehicle) {
@@ -128,7 +139,7 @@ void Observe(uint8_t *base, uint32_t vehicle) {
     REXLOG_INFO("BENCHMARK: waiting for race movement; 15 seconds settling, "
                 "then 60 seconds measured");
   } else if (race_vehicle != vehicle) {
-    Finish(false, "race_changed");
+    Finish(false, "race_changed", now);
     return;
   }
   if (Distance(pos, last_moved) > 1) {
@@ -142,7 +153,7 @@ void Observe(uint8_t *base, uint32_t vehicle) {
       forza::benchmark::Progress("Settling", 0, 15);
       REXLOG_INFO("BENCHMARK: settling for 15 seconds");
     } else if (now - armed_at > std::chrono::minutes(3))
-      Finish(false, "race_not_started");
+      Finish(false, "race_not_started", now);
     return;
   }
   if (phase == Phase::warmup || phase == Phase::measuring)
@@ -151,7 +162,7 @@ void Observe(uint8_t *base, uint32_t vehicle) {
         std::chrono::duration<double>(now - phase_at).count(),
         phase == Phase::warmup ? 15 : 60);
   if (now - moved_at > std::chrono::seconds(10)) {
-    Finish(false, "paused_or_stuck");
+    Finish(false, "paused_or_stuck", now);
     return;
   }
   if (phase == Phase::warmup && now - phase_at >= std::chrono::seconds(15)) {
@@ -163,10 +174,12 @@ void Observe(uint8_t *base, uint32_t vehicle) {
     phase = Phase::measuring;
     phase_at = now;
     recording.store(true);
+    if (fh1_m7_window::Enabled())
+      fh1_m7_window::Get().Begin(uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count()));
     REXLOG_INFO("BENCHMARK: measuring 60 seconds");
   } else if (phase == Phase::measuring &&
              now - phase_at >= std::chrono::seconds(60))
-    Finish(true, "completed");
+    Finish(true, "completed", now);
 }
 } // namespace
 
@@ -217,6 +230,14 @@ void OnSwap() {
   std::lock_guard lock(samples_mutex);
   if (!recording.load())
     return;
+  if (fh1_swap_trace::Enabled()) {
+    const bool priming = last_swap == Clock::time_point{};
+    const uint64_t row = priming ? 0 : samples.size() + 1;
+    const uint64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        now.time_since_epoch()).count();
+    fh1_swap_trace::Accepted(row + 1, row, ns, priming ? 0.0 :
+        std::chrono::duration<double, std::milli>(now - last_swap).count());
+  }
   if (last_swap != Clock::time_point{})
     samples.push_back(
         std::chrono::duration<double, std::milli>(now - last_swap).count());

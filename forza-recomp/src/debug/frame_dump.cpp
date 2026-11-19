@@ -1,3 +1,12 @@
+#include "m4_swap_trace.h"
+#if defined(_WIN32) && defined(FORZA_TITLE_UPDATE) && FORZA_TITLE_UPDATE == 4
+extern "C" __declspec(dllexport) void ForzaAcceptedSwapAuthoredV1(uint32_t packet) noexcept {
+  auto* call = fh1_swap_trace::Current();
+  if (!call || !call->receipt.id) return;
+  if (!call->inside_sdk || call->authored || packet != call->packet) call->invalid = true;
+  else call->authored = true;
+}
+#endif
 // forza - dump presented frames from guest memory, independent of window focus.
 //
 // FORZA_FRAMEDUMP="55,65.5" dumps the front buffer handed to VdSwap at those
@@ -277,6 +286,7 @@ extern "C" REX_FUNC(__imp__VdSwap) {
   static GuestFunc sdk = forza::SdkImport("__imp__VdSwap");
   static const auto start = std::chrono::steady_clock::now();
   const uint32_t packet_addr = ctx.r3.u32;
+  fh1_swap_trace::HostScope tail_scope(packet_addr, ctx.lr == 0x82AACE2C);
   const uint32_t fetch_addr = ctx.r4.u32;
 
   const double elapsed =
@@ -366,7 +376,16 @@ extern "C" REX_FUNC(__imp__VdSwap) {
       }
     }
   }
-  if (sdk) sdk(ctx, base);
+  if (fh1_swap_trace::Enabled()) {
+    auto* call = fh1_swap_trace::Current();
+    call->inside_sdk = true;
+    if (sdk) sdk(ctx, base);
+    call->inside_sdk = false;
+    fh1_swap_trace::HostEvent(fh1_swap_trace::kHostSdkReturn,
+                             sdk && call->authored ? fh1_swap_trace::kOk : fh1_swap_trace::kFailed);
+  } else if (sdk) {
+    sdk(ctx, base);
+  }
   // VR cockpit: the swap packet carries the tag of the head pose this frame was drawn with.
   forza::xr::TagSwap(base, packet_addr);
 }
