@@ -1,6 +1,7 @@
 """Controller state, real SDL hotplug/mapping, and Qt navigation without game data."""
 import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+import json
 import sys
 import tempfile
 import unittest
@@ -238,15 +239,22 @@ class NavigationTests(unittest.TestCase):
         self.assertTrue(self.win.isVisible())
 
     def test_section_tabs_work_with_a_controller(self):
-        # Library: down from its sidebar button reaches the page tabs; right opens Designs & vinyls.
+        # Exercise each Library tab in the order a controller reaches it.
+        shot = self.win.clips.shot_root() / "shot-test" / "shot.json"
+        shot.parent.mkdir(parents=True)
+        shot.write_text(json.dumps(dict(schema=1, width=32, height=18, frames_ms=[0], duration_ms=50)))
         self.press("next")
         self.assertIs(self.win.stack.currentWidget(), self.win.gallery)
         self.nav.focus(self.win.subnav)
+        self.press("right")
+        self.assertIs(self.win.stack.currentWidget(), self.win.clips)
+        self.assertIs(self.app.focusWidget(), self.win.subnav)
         self.press("right")
         self.assertIs(self.win.stack.currentWidget(), self.win.catalogs)
         self.assertIs(self.app.focusWidget(), self.win.subnav)
         self.press("right")
         self.assertIs(self.win.stack.currentWidget(), self.win.saves)
+
         self.nav.focus(self.win.nav_button(4))
         self.press("down")
         self.assertIsNot(self.app.focusWidget(), self.win.nav_button(4))
@@ -257,6 +265,15 @@ class NavigationTests(unittest.TestCase):
         self.nav.focus(self.win.subnav)
         self.press("right")
         self.assertIs(self.win.stack.currentWidget(), self.win.servers)
+
+    def test_empty_clips_tab_requires_creator_camera_on_windows(self):
+        from forza_launcher.ui import replay_clips_page
+        self.assertFalse(self.win.clips.tab_visible())
+        self.win.cfg.settings["creator_camera"] = True
+        with patch.object(replay_clips_page.paths, "IS_WINDOWS", False):
+            self.assertFalse(self.win.clips.tab_visible())
+        with patch.object(replay_clips_page.paths, "IS_WINDOWS", True):
+            self.assertTrue(self.win.clips.tab_visible())
 
     def test_shoulders_visit_every_page_in_sidebar_order(self):
         # Designs (id 7) and Mods (id 8) included: the stack index of a page is its id.
