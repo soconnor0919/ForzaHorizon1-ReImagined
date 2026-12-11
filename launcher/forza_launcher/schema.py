@@ -73,7 +73,8 @@ add("creator_camera", "Creator Camera", "Display", "bool", False,
     "numpad divide detaches the camera or resumes following the car. Move with I/K, J/L and O/U, look with the arrow keys, "
     "and hold Shift to fly faster. On TU4, F6 or Instant Replay in the pause menu opens up to 30 seconds of player-car replay. "
     "Hold [ or ] to scrub, use numpad multiply to play or pause, Home for the last jump, and Alt + arrows to orbit. "
-    "H toggles the controls overlay and F6 returns to live driving. Works outside VR cockpit mode.",
+    "H toggles the controls overlay and F6 returns to live driving. F9 or Y starts and stops a shot for Library > Clips. "
+    "Works outside VR cockpit mode.",
     "Camera", platform="windows", restart=True)
 for key, label, stock in CAMERA_FOVS:
     add(key, f"{label} base FOV (vertical degrees)", "Display", "choice", 0,

@@ -112,10 +112,10 @@ class ReplayDialog final : public rex::ui::ImGuiDialog {
   ReplayDialog(rex::ui::ImGuiDrawer* drawer, rex::ui::WindowedAppContext& context)
       : ImGuiDialog(drawer), drawer_(drawer), context_(context) { drawer_->RemoveDialog(this); }
 
-  void Update(bool visible, bool paused, double age, double duration, double jump_age) {
+  void Update(bool visible, bool paused, double age, double duration, double jump_age, bool recording) {
     {
       std::lock_guard lock(mutex_);
-      view_ = {paused, age, duration, jump_age};
+      view_ = {paused, age, duration, jump_age, recording};
     }
     if (visible_.exchange(visible) == visible) return;
     context_.CallInUIThread([this, visible] {
@@ -130,7 +130,7 @@ class ReplayDialog final : public rex::ui::ImGuiDialog {
     View v;
     { std::lock_guard lock(mutex_); v = view_; }
     const float scale = std::clamp(io.DisplaySize.y / 720.f, .7f, 2.f);
-    const float width = std::min(620.f * scale, io.DisplaySize.x * .94f);
+    const float width = std::min((v.recording ? 240.f : 620.f) * scale, io.DisplaySize.x * .94f);
     ImGui::SetNextWindowPos({io.DisplaySize.x * .5f, io.DisplaySize.y * .96f},
                             ImGuiCond_Always, {.5f, 1.f});
     ImGui::SetNextWindowSize({width, 0}, ImGuiCond_Always);
@@ -139,6 +139,13 @@ class ReplayDialog final : public rex::ui::ImGuiDialog {
                        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing;
     if (ImGui::Begin("##creator_replay", nullptr, flags)) {
       ImGui::SetWindowFontScale(scale * 1.16f);
+      if (v.recording) {
+        ImGui::TextColored({1.f, .25f, .45f, 1.f}, "REC");
+        ImGui::SameLine();
+        ImGui::TextUnformatted("Y / F9  Stop shot");
+        ImGui::End();
+        return;
+      }
       ImGui::TextColored({1.f, .25f, .45f, 1.f}, "INSTANT REPLAY");
       ImGui::SameLine();
       ImGui::Text("%s    %.1f s back / %.1f s", v.paused ? "Paused" : "Playing", v.age, v.duration);
@@ -159,13 +166,15 @@ class ReplayDialog final : public rex::ui::ImGuiDialog {
                          v.paused ? "Play" : "Pause");
       if (v.jump_age >= 0) ImGui::TextUnformatted("X / Home  Last jump");
       else ImGui::TextDisabled("No jump recorded");
+      ImGui::SameLine();
+      ImGui::TextUnformatted("     Y / F9  Record shot");
       ImGui::TextWrapped("Left stick / I J K L  Move     Right stick / Alt + arrows  Orbit");
       ImGui::TextDisabled("U / O  Height     R3 / H  Hide controls");
     }
     ImGui::End();
   }
  private:
-  struct View { bool paused; double age, duration, jump_age; };
+  struct View { bool paused; double age, duration, jump_age; bool recording; };
   rex::ui::ImGuiDrawer* drawer_;
   rex::ui::WindowedAppContext& context_;
   std::mutex mutex_;
@@ -453,8 +462,8 @@ void InstallHud(rex::ui::ImGuiDrawer* drawer, rex::ui::WindowedAppContext& app_c
   benchmark_dialog->Update();
 }
 
-void ReplayHud(bool visible, bool paused, double age, double duration, double jump_age) {
-  if (replay_dialog) replay_dialog->Update(visible, paused, age, duration, jump_age);
+void ReplayHud(bool visible, bool paused, double age, double duration, double jump_age, bool recording) {
+  if (replay_dialog) replay_dialog->Update(visible, paused, age, duration, jump_age, recording);
 }
 
 void HudShow(const std::string& title, const std::string& body, double seconds, bool log) {

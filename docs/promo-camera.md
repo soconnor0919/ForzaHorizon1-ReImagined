@@ -45,3 +45,12 @@ available. Resume to regain replay controls at the same playback position.
 To see a jump's apex, open Instant Replay after landing and press **Home** or **X**. Traffic,
 tire smoke, lighting and other world activity follow the live simulation. Instant Replay
 keeps car poses in memory until you leave eligible free roam.
+
+## Record a shot (Windows TU4)
+
+Press **F9** or **Y** while in Instant Replay to start or stop a shot. Stop the shot before using
+**F6** or **B** to exit replay. Choose **Library → Clips** in the launcher to preview a saved
+shot and export a silent MP4 with FFmpeg. Clips appears on Windows with Creator Camera enabled
+and on any platform with a saved shot in the selected profile.
+
+F9 is also the default Chat key. Forza Live chat is unavailable in offline free roam.
